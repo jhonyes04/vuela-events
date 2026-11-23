@@ -20,6 +20,7 @@ export interface AuditLogEntry {
 const ACTION_LABELS: Record<string, string> = {
     login_success: 'Inicio de sesión',
     login_rejected: 'Inicio de sesión rechazado',
+    logout_success: 'Sesión cerrada',
     profile_completed: 'Perfil completado',
     profile_updated: 'Perfil actualizado',
     role_change: 'Rol de usuario cambiado',
@@ -48,6 +49,8 @@ const ACTION_LABELS: Record<string, string> = {
     smtp_config_updated: 'Configuración SMTP actualizada',
     email_template_assigned: 'Plantilla asignada a envío',
     audit_log_deleted: 'Registros de auditoría eliminados',
+    survey_updated: 'Encuesta actualziada',
+    document_delete: 'Documento eliminado',
 };
 
 export const actionLabel = (action: string): string =>

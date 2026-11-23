@@ -37,6 +37,7 @@ export const SERIES_PROPAGATABLE_FIELDS = [
     'guideId',
     'materialIds',
     'capacity',
+    'time',
 ] as const;
 
 export type SeriesField = (typeof SERIES_PROPAGATABLE_FIELDS)[number];
@@ -49,6 +50,7 @@ export const SERIES_FIELD_LABELS: Record<SeriesField, string> = {
     guideId: 'Guía',
     materialIds: 'Materiales',
     capacity: 'Aforo',
+    time: 'Hora de inicio y fin',
 };
 
 // Compara los valores editados contra el evento original y devuelve qué
@@ -64,6 +66,10 @@ export const getChangedSeriesFields = (
             event.materials.some((material) => material.id === id),
         );
     const newCapacity = values.capacity ? Number(values.capacity) : undefined;
+    const timeOf = (localDatetime: string) => localDatetime.slice(11, 16);
+    const sameTime =
+        timeOf(values.startsAt) === timeOf(isoToMadridLocal(event.startsAt)) &&
+        timeOf(values.endsAt) === timeOf(isoToMadridLocal(event.endsAt));
 
     const changed: Record<SeriesField, boolean> = {
         title: values.title !== event.title,
@@ -73,6 +79,7 @@ export const getChangedSeriesFields = (
         guideId: guideId !== (event.guide?.id ?? ''),
         materialIds: !sameMaterials,
         capacity: newCapacity !== (event.capacity ?? undefined),
+        time: !sameTime,
     };
 
     return SERIES_PROPAGATABLE_FIELDS.filter((field) => changed[field]);

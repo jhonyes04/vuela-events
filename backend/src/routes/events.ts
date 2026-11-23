@@ -10,6 +10,7 @@ import {
 import {
     isRealDate,
     madridDayKey,
+    madridLocalToUtc,
     MAX_OCCURRENCES,
     RecurrenceError,
 } from '../lib/recurrence.js';
@@ -87,7 +88,15 @@ const SERIES_PROPAGATABLE_FIELDS = [
     'guideId',
     'materialIds',
     'capacity',
+    'time',
 ] as const;
+
+const madridTimeFormat = new Intl.DateTimeFormat('es-ES', {
+    timeZone: 'Europe/Madrid',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+});
 
 // El proyecto debe existir y estar activo: uno inactivo no admite eventos nuevos.
 const isActiveProject = async (projectId: string): Promise<boolean> => {
@@ -739,20 +748,19 @@ eventsRouter.patch(
             return;
         }
 
-        const seriesAffectedIds =
+        const seriesAffectedEvents =
             exists.seriesId && applyToSeries.length > 0
-                ? (
-                      await prisma.event.findMany({
-                          where: {
-                              seriesId: exists.seriesId,
-                              id: { not: params.data.id },
-                              endsAt: { gte: new Date() },
-                          },
-                          select: { id: true },
-                      })
-                  ).map((e) => e.id)
+                ? await prisma.event.findMany({
+                      where: {
+                          seriesId: exists.seriesId,
+                          id: { not: params.data.id },
+                          endsAt: { gte: new Date() },
+                      },
+                      select: { id: true, startsAt: true },
+                  })
                 : [];
 
+        const seriesAffectedIds = seriesAffectedEvents.map((e) => e.id);
         const propagateMaterials = applyToSeries.includes('materialIds');
 
         const seriesUpdateData: Prisma.EventUncheckedUpdateManyInput = {};
@@ -831,6 +839,35 @@ eventsRouter.patch(
                             })),
                         ),
                     });
+                }
+
+                if (applyToSeries.includes('time')) {
+                    const newStartTime = madridTimeFormat.format(
+                        new Date(startsAt),
+                    );
+                    const newEndTime = madridTimeFormat.format(
+                        new Date(endsAt),
+                    );
+
+                    await Promise.all(
+                        seriesAffectedEvents.map((affected) => {
+                            const day = madridDayKey(affected.startsAt);
+
+                            return tx.event.update({
+                                where: { id: affected.id },
+                                data: {
+                                    startsAt: madridLocalToUtc(
+                                        day,
+                                        newStartTime,
+                                    ),
+                                    endsAt: madridLocalToUtc(
+                                        day,
+                                        newEndTime,
+                                    ),
+                                },
+                            });
+                        }),
+                    );
                 }
             }
 
