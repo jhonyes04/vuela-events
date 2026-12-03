@@ -96,6 +96,9 @@ const buildPlaceholders = (
 export const formatSessionDateTime = (startsAt: Date, endsAt: Date): string =>
     `${dateFormat.format(startsAt)}, de ${timeFormat.format(startsAt)} a ${timeFormat.format(endsAt)}`;
 
+// Solo la fecha (sin hora), para mensajes cortos que referencian otro evento.
+export const formatEventDate = (date: Date): string => dateFormat.format(date);
+
 // Para el cuerpo corto de las notificaciones in-app (inscripción, evento
 // actualizado/eliminado): mismo formato en los tres sitios que lo usan.
 export const buildEventSummary = (event: {

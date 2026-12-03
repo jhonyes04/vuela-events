@@ -6,6 +6,7 @@ import { emitRegistrationChanged } from '../lib/eventBus.js';
 import {
     renderEmail,
     buildEventSummary,
+    formatEventDate,
     type RenderableEvent,
 } from '../lib/emailTemplateRender.js';
 import { sendNoReplyEmail } from './noReplyEmail.js';
@@ -14,20 +15,32 @@ import { getActiveUserIds, notifyUsers } from './notification.js';
 export type RegistrationFailure =
     | 'not_found'
     | 'already_registered'
+    | 'already_registered_project_month'
     | 'event_full'
     | 'event_ended'
     | 'admin_not_allowed';
 
 export class RegistrationError extends Error {
     readonly reason: RegistrationFailure;
+    readonly conflictingEvent?: { title: string; startsAt: Date };
 
-    constructor(reason: RegistrationFailure) {
+    constructor(
+        reason: RegistrationFailure,
+        conflictingEvent?: { title: string; startsAt: Date },
+    ) {
         super(reason);
 
         this.name = 'RegistrationError';
         this.reason = reason;
+        this.conflictingEvent = conflictingEvent;
     }
 }
+
+export const buildProjectMonthConflictMessage = (conflictingEvent: {
+    title: string;
+    startsAt: Date;
+}): string =>
+    `Ya estás inscrito este mes en «${conflictingEvent.title}» (${formatEventDate(conflictingEvent.startsAt)}). Cancela esa inscripción antes de inscribirte en este evento.`;
 
 // Aviso best-effort: si no hay plantilla asignada o falla el envío, no debe
 // tumbar la inscripción/cancelación (es una notificación, no el efecto principal).
@@ -164,6 +177,40 @@ export const registerForEvent = async (
 
             if (already) {
                 throw new RegistrationError('already_registered');
+            }
+
+            if (!opts?.bypassCapacity && registrant?.roleId !== 'dt') {
+                const monthStart = new Date(
+                    event.startsAt.getFullYear(),
+                    event.startsAt.getMonth(),
+                );
+
+                const monthEnd = new Date(
+                    event.startsAt.getFullYear(),
+                    event.startsAt.getMonth() + 1,
+                );
+
+                const sameProjectThisMonth = await tx.registration.findFirst({
+                    where: {
+                        userId,
+                        event: {
+                            projectId: event.projectId,
+                            title: event.title,
+                            startsAt: { gte: monthStart, lt: monthEnd },
+                        },
+                    },
+                    select: {
+                        id: true,
+                        event: { select: { title: true, startsAt: true } },
+                    },
+                });
+
+                if (sameProjectThisMonth) {
+                    throw new RegistrationError(
+                        'already_registered_project_month',
+                        sameProjectThisMonth.event,
+                    );
+                }
             }
 
             if (

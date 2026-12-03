@@ -24,6 +24,7 @@ import { notifyEventCreated } from '../services/eventNotify.js';
 import { notifyUsers } from '../services/notification.js';
 import { buildEventSummary } from '../lib/emailTemplateRender.js';
 import {
+    buildProjectMonthConflictMessage,
     listAttendees,
     listRegistrationCandidates,
     registerForEvent,
@@ -359,6 +360,10 @@ const deleteReasonSchema = z.strictObject({
 const registrationErrors = {
     not_found: [404, 'Evento o inscripción no encontrados'],
     already_registered: [409, 'Ya estás inscrito en este evento'],
+    already_registered_project_month: [
+        409,
+        'Ya estás inscrito este mes en otro evento con el mismo título y proyecto',
+    ],
     event_full: [409, 'El evento está completo'],
     event_ended: [409, 'El evento ya ha finalizado'],
     admin_not_allowed: [
@@ -860,10 +865,7 @@ eventsRouter.patch(
                                         day,
                                         newStartTime,
                                     ),
-                                    endsAt: madridLocalToUtc(
-                                        day,
-                                        newEndTime,
-                                    ),
+                                    endsAt: madridLocalToUtc(day, newEndTime),
                                 },
                             });
                         }),
@@ -1237,6 +1239,18 @@ eventsRouter.post(
             res.status(201).json({ registration });
         } catch (e) {
             if (e instanceof RegistrationError) {
+                if (
+                    e.reason === 'already_registered_project_month' &&
+                    e.conflictingEvent
+                ) {
+                    res.status(409).json({
+                        error: buildProjectMonthConflictMessage(
+                            e.conflictingEvent,
+                        ),
+                    });
+                    return;
+                }
+
                 const [status, error] = registrationErrors[e.reason];
 
                 res.status(status).json({ error });

@@ -11,6 +11,7 @@ import {
     sessionCookieFor,
     startServer,
 } from './helpers.js';
+import { buildProjectMonthConflictMessage } from '../services/registration.js';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -391,6 +392,196 @@ describe('inscripciones a eventos', () => {
         assert.ok(ids.includes(ail.id));
         assert.ok(!ids.includes(dt.id));
         assert.ok(!ids.includes(otherAdmin.id));
+    });
+
+    describe('un evento por título, proyecto y mes', () => {
+        const inMonth = (monthsAhead: number, day: number): Date =>
+            new Date(
+                new Date().getFullYear(),
+                new Date().getMonth() + monthsAhead,
+                day,
+                10,
+            );
+
+        const eventIn = (
+            createdById: string,
+            projectId: string,
+            guideId: string,
+            when: Date,
+        ) =>
+            prisma.event.create({
+                data: {
+                    title: 'Evento de prueba',
+                    startsAt: when,
+                    endsAt: new Date(when.getTime() + HOUR),
+                    createdById,
+                    projectId,
+                    guideId,
+                },
+            });
+
+        it('bloquea un segundo evento del mismo proyecto en el mismo mes, con fecha del conflictivo en el mensaje', async () => {
+            const admin = await createUser('admin');
+            const project = await createProject();
+            const ail = await createUser('ail');
+
+            const first = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(2, 5),
+            );
+            const second = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(2, 25),
+            );
+
+            assert.equal((await register(ail.id, first.id)).status, 201);
+
+            const res = await register(ail.id, second.id);
+
+            assert.equal(res.status, 409);
+            assert.equal(
+                res.body.error,
+                buildProjectMonthConflictMessage(first),
+            );
+            assert.equal(await prisma.registration.count(), 1);
+        });
+
+        it('permite inscribirse a eventos del mismo proyecto en meses distintos', async () => {
+            const admin = await createUser('admin');
+            const project = await createProject();
+            const ail = await createUser('ail');
+
+            const first = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(2, 5),
+            );
+            const second = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(3, 5),
+            );
+
+            assert.equal((await register(ail.id, first.id)).status, 201);
+            assert.equal((await register(ail.id, second.id)).status, 201);
+            assert.equal(await prisma.registration.count(), 2);
+        });
+
+        it('permite inscribirse a eventos de proyectos distintos en el mismo mes', async () => {
+            const admin = await createUser('admin');
+            const projectA = await createProject();
+            const projectB = await createProject();
+            const ail = await createUser('ail');
+
+            const first = await eventIn(
+                admin.id,
+                projectA.id,
+                projectA.guideId,
+                inMonth(2, 5),
+            );
+            const second = await eventIn(
+                admin.id,
+                projectB.id,
+                projectB.guideId,
+                inMonth(2, 25),
+            );
+
+            assert.equal((await register(ail.id, first.id)).status, 201);
+            assert.equal((await register(ail.id, second.id)).status, 201);
+            assert.equal(await prisma.registration.count(), 2);
+        });
+
+        it('permite inscribirse a eventos del mismo proyecto con título distinto en el mismo mes', async () => {
+            const admin = await createUser('admin');
+            const project = await createProject();
+            const ail = await createUser('ail');
+
+            const when = inMonth(2, 5);
+            const first = await prisma.event.create({
+                data: {
+                    title: 'Reunión comarcal enero',
+                    startsAt: when,
+                    endsAt: new Date(when.getTime() + HOUR),
+                    createdById: admin.id,
+                    projectId: project.id,
+                    guideId: project.guideId,
+                },
+            });
+            const otherWhen = inMonth(2, 25);
+            const second = await prisma.event.create({
+                data: {
+                    title: 'Reunión comarcal febrero',
+                    startsAt: otherWhen,
+                    endsAt: new Date(otherWhen.getTime() + HOUR),
+                    createdById: admin.id,
+                    projectId: project.id,
+                    guideId: project.guideId,
+                },
+            });
+
+            assert.equal((await register(ail.id, first.id)).status, 201);
+            assert.equal((await register(ail.id, second.id)).status, 201);
+            assert.equal(await prisma.registration.count(), 2);
+        });
+
+        it('un dt no está sujeto a este límite', async () => {
+            const admin = await createUser('admin');
+            const project = await createProject();
+            const dt = await createUser('dt');
+
+            const first = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(2, 5),
+            );
+            const second = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(2, 25),
+            );
+
+            assert.equal((await register(dt.id, first.id)).status, 201);
+            assert.equal((await register(dt.id, second.id)).status, 201);
+        });
+
+        it('inscribir manualmente a alguien (attendees:add) no está sujeto a este límite', async () => {
+            const admin = await createUser('admin');
+            const project = await createProject();
+            const ail = await createUser('ail');
+
+            const first = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(2, 5),
+            );
+            const second = await eventIn(
+                admin.id,
+                project.id,
+                project.guideId,
+                inMonth(2, 25),
+            );
+
+            await register(ail.id, first.id);
+
+            const res = await api(
+                server.baseUrl,
+                'POST',
+                `/api/events/${second.id}/attendees/${ail.id}`,
+                { cookie: await sessionCookieFor(admin.id) },
+            );
+
+            assert.equal(res.status, 201);
+            assert.equal(await prisma.registration.count(), 2);
+        });
     });
 
     describe('lista de inscritos', () => {
