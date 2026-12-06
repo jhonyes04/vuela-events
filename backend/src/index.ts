@@ -8,6 +8,7 @@ import { pruneOldEmailLogs } from './services/emailLog.js';
 import { sendDueEventReminders } from './services/eventReminder.js';
 import { pruneOldNotifications } from './services/notification.js';
 import { runScheduleSurveys } from './services/survey.js';
+import { reconcileExpiredSessions } from './services/sessions.js';
 
 const app = createApp();
 
@@ -110,6 +111,27 @@ const runScheduledSurveys = () => {
 
 runScheduledSurveys();
 setInterval(runScheduledSurveys, FIVE_MIN_MS).unref();
+
+const runSessionReconciliation = () => {
+    void reconcileExpiredSessions()
+        .then((count) => {
+            if (count > 0) {
+                logger.info(
+                    { count },
+                    `Sesiones: ${count} ${count === 1 ? 'sesión' : 'sesiones'} expirada${count === 1 ? '' : 's'} reconciliada${count === 1 ? '' : 's'}`,
+                );
+            }
+        })
+        .catch((e) => {
+            logger.error(
+                { err: e },
+                'No se pudo reconciliar sesiones expiradas',
+            );
+        });
+};
+
+runSessionReconciliation();
+setInterval(runSessionReconciliation, FIVE_MIN_MS).unref();
 
 const server = app.listen(env.PORT, env.HOST, () => {
     logger.info(`API escuchando en http://${env.HOST}:${env.PORT}`);

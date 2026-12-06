@@ -8,6 +8,8 @@ declare module 'express-session' {
         userId: string;
         // Al loguearse
         loginAt: string;
+        // Última vez que el cliente dio señales de vida (heartbeat)
+        lastSeenAt: string;
         // Valor de un solo uso que ata el id_token de Google a esta sesión.
         loginNonce: string;
     }
@@ -36,6 +38,8 @@ export const sessionMiddleware = session({
         pool: sessionPool,
         tableName: 'session',
         createTableIfMissing: false,
+        // El prune lo hace reconcileExpiredSessions(), que necesita leer las filas vencidas antes de borrarlas (para la duración de sesión)
+        pruneSessionInterval: false,
     }),
     cookie: {
         httpOnly: true,

@@ -141,6 +141,11 @@ export const createAuthRouter = (
         res.json({ user: req.user });
     });
 
+    authRouter.post('/heartbeat', requireAuth, (req, res) => {
+        req.session.lastSeenAt = new Date().toISOString();
+        res.status(204).end();
+    });
+
     authRouter.post('/logout', (req, res, next) => {
         const userId = req.session.userId;
         const loginAt = req.session.loginAt;

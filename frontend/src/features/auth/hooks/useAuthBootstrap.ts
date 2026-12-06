@@ -2,9 +2,12 @@ import { useEffect } from 'react';
 import { api, setUnauthorizedHandler, ApiError, type User } from '@/lib/api';
 import { useAuthStore } from '@/features/auth/store';
 
+const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+
 // Arranque de la sesión: se llama una sola vez, en <App />.
 export const useAuthBootstrap = () => {
     const setUser = useAuthStore((s) => s.setUser);
+    const user = useAuthStore((s) => s.user);
     const setLoading = useAuthStore((s) => s.setLoading);
 
     // Un 401 con sesión abierta (caducada o usuario desactivado) recarga la
@@ -41,4 +44,29 @@ export const useAuthBootstrap = () => {
             cancelled = true;
         };
     }, [setUser, setLoading]);
+
+    // Heartbeat: avisa al servidor mientras la pestaña está visible, para que
+    // la duración de sesión refleje uso real y no la sesión expirada a ciegas
+    // (ver reconcileExpiredSessions en el backend). Depende de `user`: sin él
+    // el primer heartbeat llegaría tarde, justo cuando /auth/me aún no resolvió.
+    useEffect(() => {
+        if (!user) return;
+
+        const sendHeartbeat = () => {
+            if (document.visibilityState !== 'visible') return;
+
+            void api.post('/auth/heartbeat').catch(() => {});
+        };
+
+        sendHeartbeat();
+
+        const interval = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+
+        document.addEventListener('visibilitychange', sendHeartbeat);
+
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', sendHeartbeat);
+        };
+    }, [user]);
 };

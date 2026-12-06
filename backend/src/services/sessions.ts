@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { recordAudit } from './audit.js';
 
 export type SessionFailure = 'not_found';
 
@@ -92,6 +93,56 @@ export const revokeAllSessionsExcept = async (
     await prisma.$executeRaw`
         DELETE FROM session WHERE sid != ${keepSid}
     `;
+};
+
+// Reconcilia sesiones que expiraron sin logout explícito (cierre de pestaña,
+// apagado, corte de red): si no hay prune automático (ver middleware/session.ts),
+// estas filas quedan en `session` tras `expire`. Cada una se convierte en un
+// logout_success con la duración real, usando el último heartbeat si lo hubo
+// o el propio `expire` como respaldo si nunca llegó uno.
+export const reconcileExpiredSessions = async (): Promise<number> => {
+    const rows = await prisma.$queryRaw<
+        {
+            sid: string;
+            userId: string | null;
+            loginAt: string | null;
+            lastSeenAt: string | null;
+            expire: Date;
+        }[]
+    >`
+        SELECT
+            sid,
+            sess ->> 'userId' AS "userId",
+            sess ->> 'loginAt' AS "loginAt",
+            sess ->> 'lastSeenAt' AS "lastSeenAt",
+            expire
+        FROM session
+        WHERE expire <= now()
+    `;
+
+    if (rows.length === 0) return 0;
+
+    for (const row of rows) {
+        if (row.userId && row.loginAt) {
+            const loginAt = new Date(row.loginAt).getTime();
+            const end = row.lastSeenAt
+                ? new Date(row.lastSeenAt).getTime()
+                : row.expire.getTime();
+            const durationSec = Math.max(0, Math.round((end - loginAt) / 1000));
+
+            await recordAudit({
+                action: 'logout_success',
+                actorId: row.userId,
+                newValue: String(durationSec),
+            });
+        }
+    }
+
+    await prisma.$executeRaw`
+        DELETE FROM session WHERE  sid IN (${Prisma.join(rows.map((row) => row.sid))})
+    `;
+
+    return rows.length;
 };
 
 export interface OnlineUser {
